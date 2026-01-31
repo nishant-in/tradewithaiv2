@@ -1,0 +1,607 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CYBERPUNK STOCK MALL</title>
+    <link rel="stylesheet" href="style.css">
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            background-color: #000;
+        }
+
+        #canvas-container {
+            width: 100vw;
+            height: 100vh;
+            position: absolute;
+            top: 0;
+            left: 0;
+            z-index: 1;
+        }
+
+        #ui-layer {
+            pointer-events: none;
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 2;
+        }
+    </style>
+
+    <!-- Load Three.js (UMD Version) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <!-- Load Tween.js for Camera Animation -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tween.js/18.6.4/tween.umd.js"></script>
+
+    <!-- Post Processing Scripts (Bloom) -->
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/EffectComposer.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/RenderPass.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/ShaderPass.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/UnrealBloomPass.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/CopyShader.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/LuminosityHighPassShader.js"></script>
+</head>
+
+<body>
+    <div id="canvas-container"></div>
+    <div id="ui-layer">
+        <div id="loading">SYSTEM INITIALIZING...</div>
+
+        <!-- Entrance Screen -->
+        <div id="enter-prompt" class="hidden">
+            <h1>Trade With AI<br>in 2026</h1>
+            <p>Click to explore our AI products</p>
+        </div>
+
+        <!-- Shop Detail Overlay -->
+        <div id="shop-overlay">
+            <h1 id="shop-title">SHOP NAME</h1>
+            <span id="status-badge">LIVE</span>
+            <p id="shop-desc">Description goes here...</p>
+            <button id="back-btn" onclick="exitShop()">Back to Mall</button>
+        </div>
+    </div>
+
+    <!-- Main Logic -->
+    <script>
+        // --- Data ---
+        const SHOP_DATA = [
+            { id: 0, name: "NARAD", status: "LIVE IN MARKET", desc: "Advanced AI and Automation for Nifty trading on the Algotest platform. Execute high-precision strategies effortlessly.", color: 0x00ff00 },
+            { id: 1, name: "NIYATI", status: "BETA PHASE", desc: "Automating MCX commodities via Tradetron. Cutting-edge algorithms currently in testing for smart commodity trading.", color: 0xffaa00 },
+            { id: 2, name: "KUBER", status: "LIVE IN MARKET", desc: "Bitcoin AI Automation on Algotest. Secure, 24/7 crypto trading strategies designed for the modern market.", color: 0xffd700 }, // Gold
+            { id: 3, name: "GARUD", status: "IN DEVELOPMENT", desc: "Indicator-based AI for Nifty and Bitcoin. soaring high with technical analysis automation.", color: 0xff0055 },
+            { id: 4, name: "VINAYAK", status: "IN DEVELOPMENT", desc: "Next-gen AI for Nifty Stock Options. We are building the future of options automation right now.", color: 0x00ffff },
+            { id: 5, name: "RIDDHI SIDDHI", status: "REQUIREMENT GATHERING", desc: "We are defining the scope for this premium financial tool. Stay tuned for specs.", color: 0xaa00aa },
+            { id: 6, name: "SUBH LAABH", status: "REQUIREMENT GATHERING", desc: "Gathering requirements for the ultimate wealth management automation system.", color: 0xffffff }
+        ];
+
+        // --- Configuration ---
+        const CONFIG = {
+            fogColor: 0x0a0014, // Deep purple fog
+            groundColor: 0x050505,
+        };
+
+        // --- State ---
+        let scene, camera, renderer, clock, composer;
+        let walker, buildingMesh, gridHelper, billboardTexture, billboardContext;
+
+        // Scene Groups
+        let streetGroup = new THREE.Group();
+        let interiorGroup = new THREE.Group();
+
+        let raycaster = new THREE.Raycaster();
+        let mouse = new THREE.Vector2();
+        let currentMode = 'STREET'; // STREET, INTERIOR, SHOP_VIEW
+        let shopMeshes = [];
+
+        // --- Initialization ---
+        function init() {
+            if (typeof THREE === 'undefined') {
+                alert("Error: Three.js could not be loaded.");
+                return;
+            }
+
+            // 1. Scene Setup
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(CONFIG.fogColor);
+            // Reduced fog density even more to visualize the deep shop at Z=-70
+            scene.fog = new THREE.FogExp2(CONFIG.fogColor, 0.008);
+
+            // 2. Camera
+            camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 1000);
+            camera.position.set(0, 1.4, 5.5);
+
+            // 3. Renderer
+            renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.toneMapping = THREE.ReinhardToneMapping;
+            document.getElementById('canvas-container').appendChild(renderer.domElement);
+
+            // 4. Lights (Global)
+            const ambientLight = new THREE.AmbientLight(0x220033, 1.0);
+            scene.add(ambientLight);
+
+            // 5. Create Components
+            createStreetScene();
+            createInteriorScene();
+            interiorGroup.visible = false;
+            interiorGroup.position.set(0, -100, 0); // Hide below ground initially
+
+            scene.add(streetGroup);
+            scene.add(interiorGroup);
+
+            // 6. Post Processing (Subtle Bloom - Plastic Shine)
+            setupPostProcessing();
+
+            // 7. Clock
+            clock = new THREE.Clock();
+
+            // 8. Events
+            window.addEventListener('resize', onWindowResize, false);
+            window.addEventListener('click', onMouseClick, false);
+            window.addEventListener('mousemove', onMouseMove, false);
+
+            // 9. Initial Timer
+            setTimeout(() => {
+                const prompt = document.getElementById('enter-prompt');
+                if (prompt) {
+                    prompt.classList.remove('hidden');
+                    void prompt.offsetWidth;
+                    prompt.classList.add('visible');
+                    // Add click listener to enter prompt
+                    prompt.onclick = enterMall;
+                }
+                const loading = document.getElementById('loading');
+                if (loading) loading.style.display = 'none';
+            }, 5000);
+
+            // 10. Loop
+            animate();
+        }
+
+        function setupPostProcessing() {
+            composer = new THREE.EffectComposer(renderer);
+            const renderPass = new THREE.RenderPass(scene, camera);
+            composer.addPass(renderPass);
+
+            const bloomPass = new THREE.UnrealBloomPass(
+                new THREE.Vector2(window.innerWidth, window.innerHeight),
+                1.5, 0.4, 0.85
+            );
+            composer.addPass(bloomPass);
+        }
+
+        // --- SCENE 1: STREET ---
+        function createStreetScene() {
+            // Neon Pink Light
+            const pinkLight = new THREE.PointLight(0xff00de, 5, 40);
+            pinkLight.position.set(-8, 5, 0);
+            streetGroup.add(pinkLight);
+
+            // Neon Cyan Light
+            const cyanLight = new THREE.PointLight(0x00ffca, 5, 40);
+            cyanLight.position.set(8, 5, -5);
+            streetGroup.add(cyanLight);
+
+            // Ground
+            const geometry = new THREE.PlaneGeometry(200, 200);
+            const material = new THREE.MeshStandardMaterial({
+                color: 0x050505, roughness: 0.1, metalness: 0.9,
+            });
+            const ground = new THREE.Mesh(geometry, material);
+            ground.rotation.x = -Math.PI / 2;
+            streetGroup.add(ground);
+
+            // Grid
+            gridHelper = new THREE.GridHelper(200, 100, 0xff00de, 0x220033);
+            gridHelper.position.y = 0.01;
+            streetGroup.add(gridHelper);
+
+            // Building
+            createCyberBuilding();
+
+            // Walker
+            createTronWalker();
+        }
+
+        function createCyberBuilding() {
+            // Replaced potential CORS-blocking image with procedural texture
+            const texture = createBuildingTexture();
+
+            const geometry = new THREE.PlaneGeometry(40, 40);
+            const material = new THREE.MeshBasicMaterial({
+                map: texture,
+                side: THREE.DoubleSide // Ensure visibility from both sides
+            });
+
+            buildingMesh = new THREE.Mesh(geometry, material);
+            buildingMesh.position.set(0, 20, -15);
+            streetGroup.add(buildingMesh);
+
+            createBillboard();
+        }
+
+        function createBuildingTexture() {
+            const canvas = document.createElement('canvas');
+            canvas.width = 512; canvas.height = 512;
+            const ctx = canvas.getContext('2d');
+
+            // Background (Dark Glass)
+            ctx.fillStyle = '#0a0a1a';
+            ctx.fillRect(0, 0, 512, 512);
+
+            // Windows (Grid)
+            ctx.fillStyle = '#00ffca';
+            // Glow effect
+            ctx.shadowBlur = 10;
+            ctx.shadowColor = '#00ffca';
+
+            for (let y = 0; y < 512; y += 40) {
+                for (let x = 0; x < 512; x += 40) {
+                    // Randomly light up windows
+                    if (Math.random() > 0.7) {
+                        ctx.fillRect(x + 5, y + 5, 30, 30);
+                    } else {
+                        ctx.fillStyle = '#112233'; // Off window
+                        ctx.fillRect(x + 5, y + 5, 30, 30);
+                        ctx.fillStyle = '#00ffca'; // Reset for next
+                    }
+                }
+            }
+
+            const tex = new THREE.CanvasTexture(canvas);
+            tex.encoding = THREE.sRGBEncoding;
+            return tex;
+        }
+
+        function createBillboard() {
+            const canvas = document.createElement('canvas');
+            canvas.width = 1024;
+            canvas.height = 512;
+            billboardContext = canvas.getContext('2d');
+            billboardTexture = new THREE.CanvasTexture(canvas);
+
+            const geometry = new THREE.PlaneGeometry(14, 7);
+            const material = new THREE.MeshBasicMaterial({ map: billboardTexture, transparent: true });
+            const billboard = new THREE.Mesh(geometry, material);
+            billboard.position.set(0, 15, -14.5);
+            streetGroup.add(billboard);
+
+            const screenLight = new THREE.PointLight(0xffffff, 2, 30);
+            screenLight.position.set(0, 15, -10);
+            streetGroup.add(screenLight);
+        }
+
+        // --- SCENE 2: INTERIOR ---
+        // --- SCENE 2: INTERIOR ---
+        function createInteriorScene() {
+            // Floor
+            const floorGeo = new THREE.PlaneGeometry(100, 150); // Longer floor
+            const floorMat = new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.2, metalness: 0.8 });
+            const floor = new THREE.Mesh(floorGeo, floorMat);
+            floor.rotation.x = -Math.PI / 2;
+            interiorGroup.add(floor);
+
+            // Ceiling reflection grid
+            const ceilingGrid = new THREE.GridHelper(100, 20, 0x00ffca, 0x111111);
+            ceilingGrid.position.y = 10;
+            interiorGroup.add(ceilingGrid);
+
+            // Layout 7 Shops: FINAL ROW CLUSTER
+
+            const shopPositions = [
+                { x: -12, z: -9, rot: Math.PI / 6 },    // 1. Narad (Front Left)
+                { x: 12, z: -9, rot: -Math.PI / 6 },    // 2. Niyati (Front Right)
+
+                { x: -12, z: -20, rot: Math.PI / 6 },    // 3. Kuber (Mid Left)
+                { x: 12, z: -20, rot: -Math.PI / 6 },    // 4. Garud (Mid Right)
+
+                // The Last 3 "Joined"
+                { x: -10, z: -35, rot: Math.PI / 6 },    // 5. Vinayak (Back Left)
+                { x: 0, z: -35, rot: 0 },                // 7. SubhLaabh (Back Center)
+                { x: 10, z: -35, rot: -Math.PI / 6 },    // 6. RiddhiSiddhi (Back Right)
+            ];
+
+            SHOP_DATA.forEach((data, index) => {
+                const pos = shopPositions[index];
+                const shop = createShopMesh(data, index);
+
+                shop.position.set(pos.x, 0, pos.z);
+                shop.rotation.y = pos.rot;
+
+                // Make the center one slightly larger?
+                if (index === 7) shop.scale.set(5, 5, 5);
+
+                interiorGroup.add(shop);
+            });
+
+            // Hallway Lights
+            for (let z = -10; z >= -50; z -= 10) {
+                const hallLight = new THREE.PointLight(0xffffff, 0.7, 30);
+                hallLight.position.set(0, 10, z);
+                interiorGroup.add(hallLight);
+            }
+
+            // Light for Center shop specific
+            const endLight = new THREE.PointLight(0xffaa00, 1, 30);
+            endLight.position.set(0, 8, -40);
+            interiorGroup.add(endLight);
+
+            // ADD WALKER TO INTERIOR
+            const interiorWalkerMesh = createWalkerMesh();
+            interiorWalkerMesh.position.set(0, 0, 0); // Start of hallway
+            interiorWalkerMesh.name = "InteriorWalker";
+            interiorGroup.add(interiorWalkerMesh);
+        }
+
+        function createShopMesh(data, index) {
+            const group = new THREE.Group();
+
+            // Booth Structure (More futuristic)
+            const geo = new THREE.BoxGeometry(6, 7, 6);
+            const mat = new THREE.MeshStandardMaterial({ color: 0x1a1a1a, roughness: 0.1, metalness: 0.9 });
+            const booth = new THREE.Mesh(geo, mat);
+            booth.position.y = 3.5;
+            // Store ID on mesh
+            booth.userData = { isShop: true, id: index };
+            group.add(booth);
+            shopMeshes.push(booth);
+
+            // Neon Frame (Glowing outline)
+            const frameGeo = new THREE.BoxGeometry(6.2, 7.2, 6.2);
+            // We use wireframe logic or just a bigger box - lets do edges if possible, or just a shell.
+            // Simple shell for glow
+            const frameMat = new THREE.MeshBasicMaterial({ color: data.color, wireframe: true, transparent: true, opacity: 0.3 });
+            const frame = new THREE.Mesh(frameGeo, frameMat);
+            frame.position.y = 3.5;
+            group.add(frame);
+
+            // Text Label (Canvas) High Res
+            const canvas = document.createElement('canvas');
+            canvas.width = 512; canvas.height = 256;
+            const ctx = canvas.getContext('2d');
+
+            // Neon Border
+            ctx.fillStyle = '#000';
+            ctx.fillRect(0, 0, 512, 256);
+            ctx.strokeStyle = '#' + data.color.toString(16).padStart(6, '0');
+            ctx.lineWidth = 10;
+            ctx.strokeRect(5, 5, 502, 246);
+
+            // Glow Text
+            ctx.shadowColor = ctx.strokeStyle;
+            ctx.shadowBlur = 20;
+            ctx.fillStyle = ctx.strokeStyle;
+            ctx.font = 'bold 60px Arial';
+            ctx.textAlign = 'center';
+            ctx.fillText(data.name, 256, 100);
+
+            ctx.font = '30px Arial';
+            ctx.shadowBlur = 0;
+            ctx.fillStyle = '#fff';
+            ctx.fillText(data.status, 256, 160);
+
+            const tex = new THREE.CanvasTexture(canvas);
+            const signGeo = new THREE.PlaneGeometry(5, 2.5);
+            const signMat = new THREE.MeshBasicMaterial({ map: tex });
+            const sign = new THREE.Mesh(signGeo, signMat);
+            sign.position.set(0, 5, 3.2);
+            group.add(sign);
+
+            return group;
+        }
+
+        // --- INTERACTION ---
+        function enterMall() {
+            // Hide Prompt
+            document.getElementById('enter-prompt').classList.add('hidden');
+            document.getElementById('enter-prompt').onclick = null;
+
+            // Camera Transition
+            new TWEEN.Tween(camera.position)
+                .to({ x: 0, y: 5, z: -10 }, 2000)
+                .easing(TWEEN.Easing.Exponential.In)
+                .onComplete(() => {
+                    // Switch Scenes
+                    streetGroup.visible = false;
+                    interiorGroup.visible = true;
+                    interiorGroup.position.set(0, 0, 0);
+                    currentMode = 'INTERIOR';
+
+                    // Reset Camera for Interior
+                    camera.position.set(0, 2, 5);
+                    camera.lookAt(0, 2, -20);
+                })
+                .start();
+        }
+
+        function onMouseClick(event) {
+            if (currentMode !== 'INTERIOR') return;
+
+            mouse.x = (event.clientX / window.innerWidth) * 2 - 1;
+            mouse.y = -(event.clientY / window.innerHeight) * 2 + 1;
+
+            raycaster.setFromCamera(mouse, camera);
+            const intersects = raycaster.intersectObjects(shopMeshes);
+
+            if (intersects.length > 0) {
+                const shop = intersects[0].object;
+                if (shop.userData.isShop) {
+                    enterShop(shop.userData.id, shop);
+                }
+            }
+        }
+
+        function onMouseMove(event) {
+            // Optional: Cursor change on hover
+        }
+
+        function enterShop(id, mesh) {
+            currentMode = 'SHOP_VIEW';
+            const data = SHOP_DATA[id];
+            const targetPos = new THREE.Vector3();
+            mesh.getWorldPosition(targetPos);
+            const targetRot = mesh.parent.rotation.y;
+
+            // Move Camera close to shop
+            // Offset slightly in front
+            const offset = new THREE.Vector3(0, 0, 8);
+            offset.applyAxisAngle(new THREE.Vector3(0, 1, 0), targetRot);
+            const camEndPos = targetPos.clone().add(offset);
+            camEndPos.y = 3;
+
+            new TWEEN.Tween(camera.position)
+                .to({ x: camEndPos.x, y: camEndPos.y, z: camEndPos.z }, 1500)
+                .easing(TWEEN.Easing.Cubic.Out)
+                .onComplete(() => {
+                    showShopUI(data);
+                })
+                .start();
+
+            // Look At shop
+            const lookTarget = { x: targetPos.x, y: targetPos.y, z: targetPos.z };
+            // Note: OrbitControls would interfere here if we had them active. Since we don't, manually tweening pos is fine?
+            // Actually `lookAt` is instantaneous. We'd need to tween the lookAt target or just update `camera.lookAt` in animate loop.
+            // Simplified: snap lookAt for now or adding a simple tween for rotation is complex.
+            // Let's just set lookAt at start of tween to ensure we see where we are going.
+            camera.lookAt(targetPos);
+        }
+
+        function showShopUI(data) {
+            const overlay = document.getElementById('shop-overlay');
+            document.getElementById('shop-title').innerText = data.name;
+            document.getElementById('shop-desc').innerText = data.desc;
+            document.getElementById('status-badge').innerText = data.status;
+            document.getElementById('status-badge').style.borderColor = '#' + data.color.toString(16).padStart(6, '0');
+
+            overlay.classList.add('visible');
+
+            // Timer for Back Button
+            setTimeout(() => {
+                document.getElementById('back-btn').classList.add('active');
+            }, 5000);
+        }
+
+        // Exposed globally for button onclick
+        window.exitShop = function () {
+            const overlay = document.getElementById('shop-overlay');
+            overlay.classList.remove('visible');
+            document.getElementById('back-btn').classList.remove('active');
+
+            // Move Camera Back to Hallway Start
+            new TWEEN.Tween(camera.position)
+                .to({ x: 0, y: 2, z: 5 }, 1500)
+                .easing(TWEEN.Easing.Cubic.Out)
+                .onComplete(() => {
+                    currentMode = 'INTERIOR';
+                    camera.lookAt(0, 2, -20);
+                })
+                .start();
+        };
+
+
+        // --- ANIMATIONS ---
+
+        function updateBillboard() {
+            if (!billboardContext) return;
+            const ctx = billboardContext;
+            const w = ctx.canvas.width; const h = ctx.canvas.height;
+            ctx.fillStyle = 'rgba(0, 20, 40, 0.8)'; ctx.fillRect(0, 0, w, h); // Clear
+            ctx.fillStyle = 'rgba(0, 255, 200, 0.1)'; for (let i = 0; i < h; i += 4) ctx.fillRect(0, i, w, 2); // Scanlines
+            ctx.font = 'bold 50px Arial'; ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.fillText("NEO-MARKET", w / 2, 60);
+            const stocks = ['CYBR', 'AI', 'NANO', 'TESLA', 'ROBO', 'NEURO']; ctx.textAlign = 'left'; ctx.font = '35px monospace';
+            for (let i = 0; i < stocks.length; i++) {
+                const stock = stocks[i]; const isUp = Math.random() > 0.5; const change = (Math.random() * 10).toFixed(2); const color = isUp ? '#00ffca' : '#ff0055';
+                ctx.fillStyle = 'rgba(0,0,0,0.5)'; ctx.fillRect(20, 80 + i * 65, w - 40, 55);
+                ctx.fillStyle = color; ctx.fillText(stock, 40, 120 + i * 65);
+                ctx.textAlign = 'right'; ctx.fillText((isUp ? '▲ ' : '▼ ') + change + '%', w - 40, 120 + i * 65); ctx.textAlign = 'left';
+            }
+            billboardTexture.needsUpdate = true;
+        }
+
+        function createTronWalker() {
+            // Scene 1 Walker
+            const w = createWalkerMesh();
+            walker = w; // Global ref for street scene
+            streetGroup.add(w);
+        }
+
+        function createWalkerMesh() {
+            const group = new THREE.Group();
+            const blackMat = new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.2, metalness: 0.8 });
+            const neonMat = new THREE.MeshBasicMaterial({ color: 0x00ffca });
+
+            function createLimb(w, h, d) {
+                const g = new THREE.Group();
+                g.add(new THREE.Mesh(new THREE.BoxGeometry(w, h, d), blackMat));
+                const j = new THREE.Mesh(new THREE.BoxGeometry(w + 0.02, 0.1, d + 0.02), neonMat); j.position.y = -h / 2 + 0.1; g.add(j);
+                return g;
+            }
+            const body = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.9, 0.25), blackMat); body.position.y = 1.1; group.add(body);
+            const spine = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.8, 0.26), neonMat); spine.position.y = 1.1; group.add(spine);
+            const head = new THREE.Mesh(new THREE.SphereGeometry(0.15, 16, 16), blackMat); head.position.y = 1.7; group.add(head);
+            const visor = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.05, 0.15), neonMat); visor.position.set(0, 1.7, 0.08); group.add(visor);
+
+            const ll = createLimb(0.15, 0.85, 0.15); ll.position.set(-0.12, 0.4, 0); ll.name = 'LeftLeg'; group.add(ll);
+            const rl = createLimb(0.15, 0.85, 0.15); rl.position.set(0.12, 0.4, 0); rl.name = 'RightLeg'; group.add(rl);
+            const la = createLimb(0.12, 0.7, 0.12); la.position.set(-0.35, 1.2, 0); la.name = 'LeftArm'; group.add(la);
+            const ra = createLimb(0.12, 0.7, 0.12); ra.position.set(0.35, 1.2, 0); ra.name = 'RightArm'; group.add(ra);
+
+            return group;
+        }
+
+        function animateWalkerInstance(w, time) {
+            if (!w) return;
+            const speed = 4;
+            const ll = w.getObjectByName('LeftLeg'); const rl = w.getObjectByName('RightLeg');
+            const la = w.getObjectByName('LeftArm'); const ra = w.getObjectByName('RightArm');
+            if (ll) ll.rotation.x = Math.sin(time * speed) * 0.4; if (rl) rl.rotation.x = Math.sin(time * speed + Math.PI) * 0.4;
+            if (la) la.rotation.x = Math.sin(time * speed + Math.PI) * 0.3; if (ra) ra.rotation.x = Math.sin(time * speed) * 0.3;
+            w.position.y = Math.abs(Math.cos(time * speed)) * 0.05;
+        }
+
+        function onWindowResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            if (composer) composer.setSize(window.innerWidth, window.innerHeight);
+        }
+
+        function animate(time) {
+            requestAnimationFrame(animate);
+            TWEEN.update(time);
+
+            const elapsed = clock.getElapsedTime();
+
+            if (currentMode === 'STREET') {
+                animateWalkerInstance(walker, elapsed);
+                if (gridHelper) gridHelper.position.z = (elapsed * 2) % 10;
+                if (Math.floor(elapsed * 10) % 5 === 0) updateBillboard();
+            } else if (currentMode === 'INTERIOR') {
+                // Animate Interior Walker
+                const w = interiorGroup.getObjectByName('InteriorWalker');
+                if (w) {
+                    animateWalkerInstance(w, elapsed);
+                    // Walk forward slowly
+                    w.position.z -= 0.02;
+                    if (w.position.z < -60) w.position.z = 0; // Loop walker
+                }
+            }
+
+            // Always Look Forward in interior unless tweening?
+            // if(currentMode === 'INTERIOR') camera.lookAt(0, 2, -100); 
+
+            if (composer) composer.render();
+            else renderer.render(scene, camera);
+        }
+
+        init();
+    </script>
+</body>
+
+</html>

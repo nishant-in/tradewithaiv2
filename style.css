@@ -1,0 +1,188 @@
+@import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700&display=swap');
+
+body {
+    font-family: 'Orbitron', sans-serif;
+    color: white;
+}
+
+#ui-layer {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    pointer-events: none;
+}
+
+#enter-prompt {
+    text-align: center;
+    opacity: 0;
+    transition: opacity 2s ease-in-out;
+    background: rgba(0, 0, 0, 0.8);
+    padding: 3rem 5rem;
+    border: 2px solid #00ffca;
+    box-shadow: 0 0 30px #00ffca, inset 0 0 30px #00ffca;
+    backdrop-filter: blur(10px);
+    pointer-events: auto;
+    cursor: pointer;
+    transform: translateY(20px);
+    clip-path: polygon(10% 0, 100% 0, 100% 90%, 90% 100%, 0 100%, 0 10%);
+    /* Sci-fi shape */
+}
+
+#enter-prompt.visible {
+    opacity: 1;
+    transform: translateY(0);
+}
+
+#enter-prompt h1 {
+    font-size: 4rem;
+    margin: 0 0 1rem 0;
+    text-transform: uppercase;
+    letter-spacing: 8px;
+    color: #fff;
+    text-shadow: 2px 2px 0px #ff00de, -2px -2px 0px #00ffca;
+    /* Glitch shadow */
+    animation: glitch 3s infinite;
+}
+
+@keyframes glitch {
+    0% {
+        transform: skew(0deg);
+    }
+
+    20% {
+        transform: skew(-2deg);
+    }
+
+    21% {
+        transform: skew(2deg);
+    }
+
+    22% {
+        transform: skew(0deg);
+    }
+
+    100% {
+        transform: skew(0deg);
+    }
+}
+
+#enter-prompt p {
+    font-size: 1.5rem;
+    color: #00ffca;
+    margin: 0;
+    text-transform: uppercase;
+    letter-spacing: 2px;
+    animation: pulse 1s infinite alternate;
+}
+
+@keyframes pulse {
+    from {
+        text-shadow: 0 0 5px #00ffca;
+        opacity: 0.7;
+    }
+
+    to {
+        text-shadow: 0 0 20px #00ffca, 0 0 40px #00ffca;
+        opacity: 1;
+    }
+}
+
+.hidden {
+    display: none;
+}
+
+#loading {
+    position: absolute;
+    bottom: 20px;
+    right: 20px;
+    font-family: monospace;
+    font-size: 1rem;
+    color: #00ffca;
+    text-shadow: 0 0 5px #00ffca;
+}
+
+/* Shop Overlay Styles */
+#shop-overlay {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    width: 60%;
+    background: rgba(0, 10, 20, 0.95);
+    border: 2px solid #00ffca;
+    padding: 40px;
+    text-align: center;
+    clip-path: polygon(5% 0, 100% 0, 100% 85%, 95% 100%, 0 100%, 0 15%);
+    box-shadow: 0 0 50px rgba(0, 255, 202, 0.2);
+    display: none;
+    pointer-events: auto;
+}
+
+#shop-overlay.visible {
+    display: block;
+    animation: slideUp 0.5s ease-out;
+}
+
+@keyframes slideUp {
+    from {
+        opacity: 0;
+        transform: translate(-50%, -40%);
+    }
+
+    to {
+        opacity: 1;
+        transform: translate(-50%, -50%);
+    }
+}
+
+#shop-title {
+    font-size: 3rem;
+    color: #ff00de;
+    margin-bottom: 20px;
+    text-shadow: 2px 2px 0px #00ffca;
+}
+
+#shop-desc {
+    font-size: 1.2rem;
+    line-height: 1.6;
+    color: #ffffff;
+    margin-bottom: 30px;
+    font-family: monospace;
+}
+
+#status-badge {
+    display: inline-block;
+    padding: 5px 15px;
+    background: #222;
+    border: 1px solid #fff;
+    color: #fff;
+    font-size: 0.9rem;
+    margin-bottom: 20px;
+    text-transform: uppercase;
+}
+
+#back-btn {
+    background: transparent;
+    border: 1px solid #00ffca;
+    color: #00ffca;
+    padding: 15px 40px;
+    font-size: 1.2rem;
+    font-family: 'Orbitron', sans-serif;
+    cursor: pointer;
+    transition: all 0.3s;
+    opacity: 0;
+    pointer-events: none;
+    text-transform: uppercase;
+}
+
+#back-btn.active {
+    opacity: 1;
+    pointer-events: auto;
+    background: rgba(0, 255, 202, 0.1);
+}
+
+#back-btn:hover {
+    background: #00ffca;
+    color: #000;
+    box-shadow: 0 0 20px #00ffca;
+}
